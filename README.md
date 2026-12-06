@@ -17,7 +17,7 @@ dsh plugin --profile web add "file:$(pwd)"
 dsh web
 ```
 
-在 DSH 中打开项目工作区，然后从左侧进入 **Coding Workflow**，选择 **新建 Change**。插件会新建并打开该 Change 专属的 Manager 会话，右侧显示 Change 概况。向 Manager 发送「开始推进这个 Change」，即可由它指派第一个子代理。
+从 DSH 左侧进入 **Coding Workflow**，先选择项目，再打开该项目的 Change 列表。每个 DSH 工作区对应一个项目，已有 Change 按原来的工作区归属显示。在当前项目里点击 **新建 Change**，插件会新建并打开该 Change 专属的 Manager 会话，右侧显示 Change 概况。向 Manager 发送「开始推进这个 Change」，即可由它指派第一个子代理。
 
 点击已经指派的流程节点可打开对应的 DSH 子会话。宏观设计、任务详细设计和人工验收都由用户在工作流面板中确认。提交决策后，可回到 Manager 会话让它继续。AI 审查可以把任务退回实现或详细设计。宏观设计需要重新讨论时，面板可重开这一阶段，保留已验收的任务，其他任务等待新的宏观方案确认。
 
