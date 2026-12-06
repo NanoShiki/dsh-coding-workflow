@@ -1,0 +1,28 @@
+{
+  "name": "@nanoshiki/dsh-coding-workflow",
+  "version": "0.1.0",
+  "description": "Change-driven coding workflows with native DSH subagents and human review gates",
+  "type": "module",
+  "repository": "github:NanoShiki/dsh-coding-workflow",
+  "engines": { "node": ">=24", "dsh": "0.2.2-rc.5" },
+  "exports": { ".": "./index.js", "./client": "./client.js" },
+  "files": ["index.js", "workflow.js", "storage.js", "client.js", "cordis.patch.yml", "assets/workflow.png"],
+  "scripts": { "test": "node --test" },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}

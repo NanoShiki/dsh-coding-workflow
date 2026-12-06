@@ -1,0 +1,4 @@
+- insert:
+    - id: coding-workflow
+      name: '@nanoshiki/dsh-coding-workflow'
+      config: {}
