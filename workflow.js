@@ -144,10 +144,9 @@ export class Workflow {
     return null;
   }
 
-  list() {
-    return this.changes.map(change => ({
-      id: change.id, slug: change.slug, workspaceId: change.workspaceId, title: change.title,
-      managerId: change.managerId, ready: change.ready, ...stateLabel(change),
+  list(workspaceId) {
+    return this.changes.filter(change => change.workspaceId === workspaceId).map(change => ({
+      id: change.id, slug: change.slug, title: change.title, ...stateLabel(change),
     }));
   }
 
@@ -200,17 +199,25 @@ export class Workflow {
   }
 
   async owner(action, args) {
-    if (action === 'list') return { changes: this.list(), workspaces: this.host.workspaces(), subagentsEnabled: this.host.canDispatch() };
-    if (action === 'create') return this.create(args);
-    if (action === 'manager') return this.ensureManager(args.changeId);
+    if (action === 'projects') return this.host.workspaces();
     if (action === 'context') {
       const identity = this.identity(args.sessionId);
-      return identity ? { ...identity, change: this.get(identity.changeId) } : null;
+      if (!identity) return null;
+      const change = this.get(identity.changeId);
+      const workspace = this.host.workspace(change.workspaceId);
+      return { ...identity, change, project: workspace ? { id: workspace.id, title: workspace.title } : null };
     }
-    if (action === 'get') return this.get(args.changeId);
-    if (action === 'document') return this.document(this.get(args.changeId), args.taskId, args.document);
+    if (action === 'create') return this.create(args);
+    const { workspaceId, changeId } = args;
+    if (!this.host.workspace(workspaceId)) throw new Error('Select an existing DSH workspace.');
+    if (action === 'list') return { changes: this.list(workspaceId), subagentsEnabled: this.host.canDispatch() };
+    if (!['get', 'document', 'manager', 'decide'].includes(action)) throw new Error('Unknown owner action.');
+    const change = this.changes.find(item => item.id === changeId && item.workspaceId === workspaceId);
+    if (!change) throw new Error('Change not found in this project.');
+    if (action === 'document') return this.document(change, args.taskId, args.document);
+    if (action === 'manager') return this.ensureManager(changeId);
     if (action === 'decide') return this.decide(args);
-    throw new Error('Unknown owner action.');
+    return change;
   }
 
   document(change, taskId, name) {

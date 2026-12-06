@@ -2,7 +2,7 @@ window.__ModuleLoader__.load({
   id: '@nanoshiki/dsh-coding-workflow',
   factory(require) {
     const React = require('react');
-    const { createElement: h, useEffect, useState } = React;
+    const { createElement: h, useCallback, useEffect, useState } = React;
     const ID = 'coding-workflow';
     const phases = {
       requirements: '需求整理', macro: '宏观设计', 'macro-gate': '等待确认宏观设计', planning: '任务拆分',
@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
     };
     const changeNodes = [['requirements', '需求整理'], ['macro', '宏观设计'], ['macro-gate', '人工确认'], ['planning', '任务拆分']];
     const taskNodes = [['design', '详细设计'], ['design-gate', '人工确认'], ['implementation', '代码实现'], ['review', 'AI 审查'], ['acceptance', '人工验收']];
-    const buildInitialForm = () => ({ workspaceId: '', title: '', slug: '', request: '' });
+    const buildInitialForm = () => ({ title: '', slug: '', request: '' });
 
     function useQuery(fetch, dependencies, interval = 0) {
       const [result, setResult] = useState({});
@@ -79,19 +79,15 @@ window.__ModuleLoader__.load({
       }));
     }
 
-    function CreateChange({ workspaces, submit, cancel, busy, error }) {
+    function CreateChange({ project, submit, cancel, busy, error }) {
       const [form, setForm] = useState(buildInitialForm);
       const set = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
-      const workspaceId = form.workspaceId || workspaces[0]?.id || '';
       return h('form', {
         className: 'cw-card cw-form',
-        onSubmit: event => { event.preventDefault(); void submit({ ...form, workspaceId }); },
+        onSubmit: event => { event.preventDefault(); void submit(form); },
       },
       h('h2', null, '新建 Change'),
-      h('label', null, '项目工作区', h('select', {
-        value: workspaceId, onChange: event => set('workspaceId', event.target.value), required: true,
-      }, workspaces.map(item => h('option', { key: item.id, value: item.id }, `${item.title} · ${item.path}`)))),
-      !workspaces.length && h('p', null, '请先在 DSH 中把项目目录添加为工作区。'),
+      h('p', { className: 'cw-path' }, project.path),
       h('label', null, '需求名称', h('input', {
         required: true, maxLength: 100, value: form.title, onChange: event => set('title', event.target.value),
       })),
@@ -104,7 +100,7 @@ window.__ModuleLoader__.load({
       })),
       errorMessage(error),
       h('div', { className: 'cw-buttons' },
-        h('button', { className: 'cw-primary', disabled: busy || !workspaceId, type: 'submit' }, busy ? '正在创建…' : '创建并打开 Manager'),
+        h('button', { className: 'cw-primary', disabled: busy, type: 'submit' }, busy ? '正在创建…' : '创建并打开 Manager'),
         button('取消', cancel, { disabled: busy })));
     }
 
@@ -223,8 +219,34 @@ window.__ModuleLoader__.load({
     }
 
     function Workspace({ ctx, api, getSelection, select }) {
+      const [selection, setSelection] = useState(getSelection);
+      const projects = useQuery(() => api('projects'), [api], 3000);
+      const project = projects.data?.find(item => item.id === selection.workspaceId);
+      function choose(workspaceId, changeId = '') {
+        const next = { workspaceId, changeId };
+        select(next);
+        setSelection(next);
+      }
+      if (project) return h(Project, {
+        key: project.id, project, ctx, call: api, selected: selection.changeId,
+        selectEntry: id => choose(project.id, id), back: () => choose(''),
+      });
+      return h('div', { className: 'cw-app' },
+        h('aside', { className: 'cw-nav', 'aria-label': '项目列表' },
+          h('h2', null, '项目'),
+          errorMessage(projects.error),
+          projects.data?.map(item => h('button', {
+            key: item.id, className: 'cw-item', type: 'button', onClick: () => choose(item.id),
+          }, h('strong', null, item.title), h('small', null, item.path)))),
+        h('div', { className: 'cw-content' },
+          h('div', { className: 'cw-empty' },
+            h('h2', null, !projects.data ? '正在读取项目…' : projects.data.length ? '选择项目' : '暂无项目'),
+            projects.data?.length === 0 && h('p', null, '在 DSH 中添加工作区后，项目会显示在这里。'))));
+    }
+
+    function Project({ project, ctx, call, selected, selectEntry, back }) {
+      const api = useCallback((action, params = {}) => call(action, { ...params, workspaceId: project.id }), [call, project.id]);
       const [version, setVersion] = useState(0);
-      const [selected, setSelected] = useState(getSelection);
       const [search, setSearch] = useState('');
       const [creating, setCreating] = useState(false);
       const [busy, setBusy] = useState(false);
@@ -232,11 +254,6 @@ window.__ModuleLoader__.load({
       const refresh = () => setVersion(value => value + 1);
       const list = useQuery(() => api('list'), [api, version], 3000);
       const entries = list.data?.changes ?? [];
-      const id = selected || entries[0]?.id || '';
-      function selectEntry(id) {
-        select(id);
-        setSelected(id);
-      }
       async function create(values) {
         setBusy(true);
         setError('');
@@ -254,20 +271,23 @@ window.__ModuleLoader__.load({
       }
       return h('div', { className: 'cw-app' },
         h('aside', { className: 'cw-nav', 'aria-label': 'Change 列表' },
+          button('← 所有项目', back, { disabled: busy, className: 'cw-back' }),
+          h('strong', { className: 'cw-project-title', title: project.path }, project.title),
           h('h2', null, 'Changes'),
           button('+ 新建 Change', () => { setCreating(true); setError(''); }, { className: 'cw-primary' }),
           h('input', { type: 'search', placeholder: '搜索 Change', 'aria-label': '搜索 Change',
             value: search, onChange: event => setSearch(event.target.value) }),
           errorMessage(list.error),
           entries.filter(entry => (entry.title + ' ' + entry.slug).toLowerCase().includes(search.trim().toLowerCase()))
-            .map(entry => h('button', { type: 'button', className: 'cw-item', key: entry.id, 'aria-pressed': !creating && id === entry.id,
+            .map(entry => h('button', { type: 'button', className: 'cw-item', key: entry.id, 'aria-pressed': !creating && selected === entry.id,
               onClick: () => { selectEntry(entry.id); setCreating(false); } },
             h('strong', null, entry.title), h('small', null, `${entry.slug} · ${phases[entry.phase]}`)))),
         h('div', { className: 'cw-content' },
           list.data?.subagentsEnabled === false && h('p', { className: 'cw-notice' }, '启用 DSH 的可续聊子代理（spawn）后即可派发流程节点。'),
-          creating ? h(CreateChange, { workspaces: list.data?.workspaces ?? [], submit: create, cancel: () => setCreating(false), busy, error }) :
-            id ? h(Selected, { key: id, id, api, ctx, refresh, version }) :
-              h('div', { className: 'cw-empty' }, h('h2', null, '从一个 Change 开始'), h('p', null, '创建需求后，进入 Manager 会话推进流程。'))));
+          creating ? h(CreateChange, { project, submit: create, cancel: () => setCreating(false), busy, error }) :
+            selected ? h(Selected, { key: selected, id: selected, api, ctx, refresh, version }) :
+              h('div', { className: 'cw-empty' },
+                h('h2', null, entries.length ? '选择 Change' : '从一个 Change 开始'))));
     }
 
     function Selected({ id, api, ctx, refresh, version }) {
@@ -279,10 +299,10 @@ window.__ModuleLoader__.load({
     function Overview({ sessionId, ctx, api, returnToWorkflow }) {
       const { data, error } = useQuery(() => api('context', { sessionId }), [api, sessionId], 2500);
       if (!data) return h('div', { className: 'cw-overview' }, errorMessage(error), h('p', null, '正在读取 Change…'));
-      const { change } = data;
+      const { change, project } = data;
       const done = change.tasks.filter(task => task.phase === 'accepted').length;
       return h('div', { className: 'cw-overview' },
-        h('p', { className: 'cw-path' }, `changes/${change.slug}`),
+        h('p', { className: 'cw-path' }, `${project ? project.title + ' / ' : ''}changes/${change.slug}`),
         h('h2', null, change.title),
         h('p', { className: 'cw-pill' }, phases[change.phase]),
         errorMessage(error),
@@ -299,7 +319,7 @@ window.__ModuleLoader__.load({
               parentSessionId: change.managerId, childSessionId: node.sessionId, mode: 'continuable',
             })));
         })),
-        button('打开工作流', () => returnToWorkflow(change.id), { className: 'cw-primary' }),
+        project && button('打开工作流', () => returnToWorkflow(project.id, change.id), { className: 'cw-primary' }),
         change.phase === 'requirements' && !change.nodes.requirements &&
           h('p', null, '在 Manager 会话中发送「开始推进这个 Change」。'),
       );
@@ -321,6 +341,8 @@ window.__ModuleLoader__.load({
       .cw-app h3{font-size:14px}
       .cw-nav{background:#f8faff;padding:24px 14px;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--cw-line);overflow:auto}
       .cw-nav h2{padding:0 6px}
+      .cw-app .cw-back{text-align:left;align-self:flex-start;background:transparent}
+      .cw-project-title{padding:0 6px;overflow-wrap:anywhere;color:var(--cw-muted)}
       .cw-content{overflow:auto;min-width:0;container-type:inline-size}
       .cw-main{padding:24px clamp(14px,4cqw,38px)}
       .cw-app button,.cw-overview button{font:inherit;font-weight:550;border:1px solid var(--cw-line);border-radius:7px;background:#fff;color:var(--cw-ink);padding:7px 11px;cursor:pointer}
@@ -372,7 +394,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'layout', 'connection', 'sessions', 'uiWorkspace'],
       apply(ctx) {
-        let selected = '';
+        let selected = { workspaceId: '', changeId: '' };
         async function api(action, params = {}) {
           const result = await ctx.connection.rpc.call('/api', 'codingWorkflow/owner', { args: { action, params } });
           if (!result?.ok) throw new Error(result?.error?.message || '无法读取工作流。');
@@ -397,7 +419,10 @@ window.__ModuleLoader__.load({
           scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
             name: 'sidebar.right.pane.tab', key: ID,
             inject: () => ({
-              ctx: scope, api, returnToWorkflow: id => { selected = id; scope.layout.selectPanel(ID); },
+              ctx: scope, api, returnToWorkflow: (workspaceId, changeId) => {
+                selected = { workspaceId, changeId };
+                scope.layout.selectPanel(ID);
+              },
             }),
           }, Overview));
           scope.effect(() => {

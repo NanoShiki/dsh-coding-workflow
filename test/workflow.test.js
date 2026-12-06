@@ -28,8 +28,9 @@ async function fixture(t) {
   const call = (id, action, args = {}) => workflow.agent(action, args, { id }, new AbortController().signal);
   const manager = (action, args) => call(change.managerId, action, args);
   const child = async (stage, taskId) => (await manager('dispatch', { stage, taskId })).sessionId;
-  const decide = (choice, taskId) => workflow.owner('decide', { changeId: change.id, taskId, choice, note: '用户已核对方案' });
-  const document = (name, taskId) => workflow.owner('document', { changeId: change.id, taskId, document: name });
+  const owner = (action, args) => workflow.owner(action, { workspaceId: workspace.id, changeId: change.id, ...args });
+  const decide = (choice, taskId) => owner('decide', { taskId, choice, note: '用户已核对方案' });
+  const document = (name, taskId) => owner('document', { taskId, document: name });
   async function writeFinish(stage, taskId) {
     const id = await child(stage, taskId);
     await assert.rejects(call(id, 'finish', { summary: '无文档' }), /deliverable/);
@@ -132,4 +133,31 @@ test('reopening macro design pauses active children and requires design confirma
   await decide('approve');
   assert.equal(workflow.get(change.id).phase, 'execution');
   assert.equal(await child('design', 'active'), design);
+});
+
+test('existing workspaces are listed as projects and Changes stay in their owning project', async t => {
+  const { workflow, host, workspace, change, storage } = await fixture(t);
+  const other = { id: 'other-project', title: workspace.title, path: join(workspace.path, '..', 'other-project') };
+  await mkdir(other.path);
+  host.workspaces = () => [workspace, other];
+  host.workspace = id => host.workspaces().find(item => item.id === id);
+  const projects = await workflow.owner('projects', {});
+  assert.deepEqual(projects, [workspace, other]);
+  assert.deepEqual((await workflow.owner('list', { workspaceId: other.id })).changes, []);
+  await assert.rejects(workflow.owner('list', {}), /existing DSH workspace/);
+
+  const otherChange = await workflow.owner('create', {
+    workspaceId: other.id, slug: change.slug, title: '另一个项目', request: '另一个项目的需求。',
+  });
+  const reloaded = new Workflow(storage, await storage.load(), host);
+  for (const [projectId, expected] of [[workspace.id, change], [other.id, otherChange]]) {
+    const result = await reloaded.owner('list', { workspaceId: projectId });
+    assert.deepEqual(result.changes.map(item => item.id), [expected.id]);
+    const context = await reloaded.owner('context', { sessionId: expected.managerId });
+    assert.equal(context.project.id, projectId);
+    assert.equal(context.change.id, expected.id);
+  }
+  for (const action of ['get', 'document', 'manager', 'decide']) {
+    await assert.rejects(reloaded.owner(action, { workspaceId: workspace.id, changeId: otherChange.id }), /not found in this project/);
+  }
 });
